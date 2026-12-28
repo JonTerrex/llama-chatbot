@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Local Llama 3 chatbot: an OpenAI-compatible orchestrator with pluggable LLM providers, conversation memory and a Streamlit UI."
 readme = "README.md"
 authors = [
-    { name = "JonTerrex", email = "79918108+JonTerrex@users.noreply.github.com" }
+    { name = "JonTerrex" }
 ]
 requires-python = ">=3.12"
 dependencies = []
