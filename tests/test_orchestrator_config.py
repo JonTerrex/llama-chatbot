@@ -1,4 +1,6 @@
 """Verifica la carga y validación de la configuración del orquestador."""
+from pathlib import Path
+
 import pytest
 
 from src.orchestrator.config import Config, cargar_config
@@ -256,3 +258,25 @@ def test_context_tokens_invalido(entorno, valor_yaml):
     escribir_registro(entorno, registro_con_tope(valor_yaml))
     with pytest.raises(ValueError, match="'context_tokens' del proveedor 'local' debe ser un entero >= 1"):
         cargar_config()
+
+
+# ---------- Prompt real del repo ----------
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+
+def test_prompt_real_del_repo(monkeypatch):
+    # Configuración real: providers.yaml y prompts/system_prompt.txt del repo, con los defaults
+    # relativos de cargar_config (por eso el chdir a la raíz) y sin variables que los pisen.
+    monkeypatch.chdir(RAIZ)
+    for variable in ("PROVIDERS_FILE", "SYSTEM_PROMPT_FILE", "DEFAULT_MODEL", "PROVIDER_TIMEOUT_S",
+                     "MEMORY_URL", "DEV_USER_ID", "MEMORY_HISTORY_LIMIT", "MEMORY_TIMEOUT_S"):
+        monkeypatch.delenv(variable, raising=False)
+    config = cargar_config()
+    assert config.system_prompt.strip()
+    assert not config.system_prompt.startswith("\ufeff")
+    # El loader quita el BOM al leer (utf-8-sig): se mira también el archivo crudo.
+    assert not (RAIZ / "prompts" / "system_prompt.txt").read_bytes().startswith(b"\xef\xbb\xbf")
+    ejemplo = RAIZ / "prompts" / "examples" / "tuerca_tc.txt"
+    assert ejemplo.is_file()
+    assert ejemplo.read_bytes().decode("utf-8").strip()
