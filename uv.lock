@@ -531,7 +531,7 @@ wheels = [
 [[package]]
 name = "llama-chatbot"
 version = "0.1.0"
-source = { editable = "." }
+source = { virtual = "." }
 default-groups = ["client", "dev", "memory", "orchestrator", "server"]
 
 [package.dev-dependencies]
@@ -546,7 +546,6 @@ dev = [
 gpu = [
     { name = "accelerate" },
     { name = "bitsandbytes" },
-    { name = "psutil" },
     { name = "torch" },
     { name = "transformers" },
 ]
@@ -576,7 +575,6 @@ dev = [
 gpu = [
     { name = "accelerate", specifier = ">=1.15.0" },
     { name = "bitsandbytes", specifier = ">=0.50.2" },
-    { name = "psutil", specifier = ">=7.2.2" },
     { name = "torch", specifier = ">=2.15.0" },
     { name = "transformers", specifier = ">=5.22.1" },
 ]

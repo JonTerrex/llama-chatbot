@@ -1,20 +1,13 @@
 [project]
 name = "llama-chatbot"
 version = "0.1.0"
-description = "Add your description here"
+description = "Local Llama 3 chatbot: an OpenAI-compatible orchestrator with pluggable LLM providers, conversation memory and a Streamlit UI."
 readme = "README.md"
 authors = [
     { name = "JonTerrex", email = "79918108+JonTerrex@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
 dependencies = []
-
-[project.scripts]
-llama-chatbot = "llama_chatbot:main"
-
-[build-system]
-requires = ["uv_build>=0.12.23,<0.13.0"]
-build-backend = "uv_build"
 
 [dependency-groups]
 client = [
@@ -28,7 +21,6 @@ dev = [
 gpu = [
     "accelerate>=1.15.0",
     "bitsandbytes>=0.50.2",
-    "psutil>=7.2.2",
     "torch>=2.15.0",
     "transformers>=5.22.1",
 ]
@@ -48,4 +40,5 @@ server = [
 pythonpath = ["."]
 
 [tool.uv]
+package = false
 default-groups = ["dev", "server", "client", "orchestrator", "memory"]
