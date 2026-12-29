@@ -1,5 +1,7 @@
 # Benchmarks: registro de mediciones
 
+Los SHA citados corresponden al historial reescrito el 2026-12-28 (cambio del correo en los metadatos de commits); las fechas y horas de las salidas son las originales.
+
 > **Qué es:** la evidencia medida detrás de las decisiones del proveedor `llama-local` (tope de contexto, reserva por pedido, manejo del OOM) y del orquestador (propagación de errores, recorte del historial por tokens, logging).
 > **Marcas:** ✅ medido, con salida cruda en esta carpeta · ⚠️ decisión propia, inferencia o riesgo · ❓ sin salida cruda o no verificado.
 > **Importante:** son **mediciones puntuales de desarrollo**, hechas mientras se construía cada paso. Las definitivas se van a repetir cuando el proyecto esté terminado.
@@ -53,7 +55,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --gpus all \
 ```
 
 - ⚠️ **El comando está reconstruido:** es el patrón con que se corrieron los diagnósticos, pero no se volvió a ejecutar al armar esta carpeta.
-- ⚠️ **El allocator de la imagen:** desde el commit 2c201ff, `Dockerfile.llama` fija `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`. Para repetir una variante con el allocator por defecto hay que usar una imagen construida antes de ese commit. ❓ No se probó si pasar `-e PYTORCH_CUDA_ALLOC_CONF=` vacío equivale al allocator por defecto.
+- ⚠️ **El allocator de la imagen:** desde el commit b56642a, `Dockerfile.llama` fija `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`. Para repetir una variante con el allocator por defecto hay que usar una imagen construida antes de ese commit. ❓ No se probó si pasar `-e PYTORCH_CUDA_ALLOC_CONF=` vacío equivale al allocator por defecto.
 - **Antes de medir:** cerrar las aplicaciones que usan GPU. Cambian la VRAM libre al arrancar, y con ella el tope de contexto (ver "Limitaciones").
 
 **Prueba del orquestador:** ver su sección.
@@ -68,7 +70,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --gpus all \
 
 **Qué hace:** carga el motor como el servicio (calentamiento, tope y límite de proceso). Después pide prompts de largo exacto saltándose el tope: primero ascendentes (250 a 1500 y luego de a 50), después una bisección hasta ±8 tokens alrededor del primer OOM, y por último descendentes de a 100.
 
-**Commit:** 541bca3. ⚠️ Deducido: las salidas son del 2026-11-20, de 11:18 a 11:32, posteriores al commit (11:14). Su log del tope no tiene `reserva_mib`, que entra en 2c201ff. El script usa `_generar(..., verificar_vram=False)`, un parámetro que ya no existe: **con el código actual falla**.
+**Commit:** 8d7dee1. ⚠️ Deducido: las salidas son del 2026-11-20, de 11:18 a 11:32, posteriores al commit (11:14). Su log del tope no tiene `reserva_mib`, que entra en b56642a. El script usa `_generar(..., verificar_vram=False)`, un parámetro que ya no existe: **con el código actual falla**.
 
 **Variables por salida** (de las cabeceras de cada salida; el script lee `VARIANTE`, `MAX_NEW`, `TOPE_BARRIDO`, `PYTORCH_CUDA_ALLOC_CONF` y `MODEL_PATH`):
 
@@ -94,8 +96,8 @@ MSYS_NO_PATHCONV=1 docker run --rm --gpus all \
 - **Pendiente:** 0,212 a 0,213 MiB por token de prompt. El motor usa 0,25 MiB por token (factor 2 sobre el KV cache teórico), que queda por encima de lo medido.
 - **Reservada:** con el allocator por defecto, la recta de la reservada (a256) es 6047,2 + 0,2229 × tokens; con expandable (b256), 6079,6 + 0,1759 × tokens. En las cuatro salidas, el mayor desvío de la reservada contra su recta está en 1500 tokens: entre +116,5 y +182,5 MiB.
 - ⚠️ **Histéresis con expandable (b256):** la bisección dio 2700 como último OK. En la fase descendente, después de 13 OOM (10 ascendentes y 3 de bisección), también dieron OOM 2700 y 2600, y recién 2500 entró. Durante esos OOM, la reservada quedó entre 6384 y 6424 MiB. Es una observación sin diagnóstico.
-- **Conclusión usada en el código:** con `max_new` 256, `expandable_segments` sube el umbral real de 2312 a 2700 tokens de prompt. Se adoptó en 2c201ff.
-- ⚠️ **Los topes de esta tabla son de 541bca3**, que todavía no descontaba la reserva por pedido de 150 MiB. No son comparables con los topes de las secciones 2 a 4.
+- **Conclusión usada en el código:** con `max_new` 256, `expandable_segments` sube el umbral real de 2312 a 2700 tokens de prompt. Se adoptó en b56642a.
+- ⚠️ **Los topes de esta tabla son de 8d7dee1**, que todavía no descontaba la reserva por pedido de 150 MiB. No son comparables con los topes de las secciones 2 a 4.
 
 ## 2. Pedidos en el tope de contexto (paso 3g, X1 a X3)
 
@@ -106,7 +108,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --gpus all \
 - **X2:** lo mismo, con una salida larga, y después un pedido corto.
 - **X3:** tope + 1, que tiene que dar 400.
 
-**Commit:** a1f6444 (paso 3g). ⚠️ Deducido: el script es del 2026-11-23 10:00, con los cambios del paso todavía sin commitear; el commit que los incluye es de las 10:46.
+**Commit:** eb7e370 (paso 3g). ⚠️ Deducido: el script es del 2026-11-23 10:00, con los cambios del paso todavía sin commitear; el commit que los incluye es de las 10:46.
 
 **Resultado:** ❓ **reportado en sesión, sin salida cruda:**
 - **X1:** 10 de 10 pedidos con `200`.
@@ -121,7 +123,7 @@ La medición anterior (paso 3f), con la verificación por pedido, dio 5 rechazos
 
 **Script:** `vram/3g_tope_y_oom/oom.py`. `OBJETIVO` es el largo del prompt en tokens (por defecto 3200), con `max_new` 256 y saltándose el tope. Después corre un pedido corto. Esta salida fue con `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (campo `alloc_conf`).
 
-**Commit:** a1f6444 (mismo criterio que la sección 2; salida del 2026-11-23 10:05).
+**Commit:** eb7e370 (mismo criterio que la sección 2; salida del 2026-11-23 10:05).
 
 **Resultados** (`salida_oom.txt`) ✅:
 
@@ -145,7 +147,7 @@ La medición anterior (paso 3f), con la verificación por pedido, dio 5 rechazos
 
 También lee `nvidia-smi`. El allocator lo fija la imagen (`expandable_segments`, ver "Cómo se corren").
 
-**Commit:** ae1894f. La corrida del 2026-11-23 11:33 fue con los cambios del paso todavía sin commitear; la del 2026-11-24 10:53, sobre el commit.
+**Commit:** 3d127a5. La corrida del 2026-11-23 11:33 fue con los cambios del paso todavía sin commitear; la del 2026-11-24 10:53, sobre el commit.
 
 **Resultados** ✅:
 
@@ -184,7 +186,7 @@ PYTHONPATH=. uv run python benchmarks/orquestador/vivo_r123.py pruebaB <conversa
 
 El script usa los puertos publicados en loopback (8002 el orquestador, 8003 la memoria, 8004 el proveedor) y `docker logs` de `llama-chatbot-orchestrator-1` y `llama-chatbot-llama-local-1`. Imprime solo números, estados y códigos.
 
-**Commit:** 84ea34f (2026-11-24).
+**Commit:** 4270e99 (2026-11-24).
 
 **Prueba A: 14 turnos con memoria** (`salida_pruebaA.txt`) ✅. Parámetros: `max_tokens=150`, mensajes de usuario de 417 a 600 caracteres, `context_tokens` = 1800. Resultados:
 - **Respuestas:** 14 de 14 con `200` y `x_memory.status = "saved"`. Al final, la memoria tenía 28 mensajes.

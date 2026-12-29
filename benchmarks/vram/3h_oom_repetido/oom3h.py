@@ -1,5 +1,5 @@
 """
-Y1-Y4 del paso 3h: VRAM tras un OOM real, con el código del commit ae1894f (ver benchmarks/README.md). Carga el motor como el
+Y1-Y4 del paso 3h: VRAM tras un OOM real, con el código del commit 3d127a5 (ver benchmarks/README.md). Carga el motor como el
 servicio y alterna OOM (prompt ~3400, max_new 256, sin validar_contexto) y pedidos cortos.
 No imprime contenido ni texto de torch.
 """

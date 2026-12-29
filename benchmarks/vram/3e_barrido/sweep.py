@@ -1,6 +1,6 @@
 """
 Diagnóstico de la curva VRAM contra largo del prompt para llama-local (paso 3e).
-Corre contra el commit 541bca3 (con el código actual falla; ver benchmarks/README.md). Usa la API real de MotorLlama: cargar() hace el
+Corre contra el commit 8d7dee1 (con el código actual falla; ver benchmarks/README.md). Usa la API real de MotorLlama: cargar() hace el
 calentamiento y fija tope y límite de proceso como el servicio; _generar(verificar_vram=False)
 con contexto_max alto se salta la verificación por pedido y el tope, para poder llegar a OOM.
 """

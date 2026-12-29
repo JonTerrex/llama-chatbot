@@ -1,5 +1,5 @@
 """
-X4 del paso 3g: OOM real en vivo, con el código del commit a1f6444 (ver benchmarks/README.md). Carga el motor como el servicio
+X4 del paso 3g: OOM real en vivo, con el código del commit eb7e370 (ver benchmarks/README.md). Carga el motor como el servicio
 (cargar() con calentamiento, tope y límite de proceso) y pide un prompt muy por encima del umbral
 real saltándose validar_contexto (contexto_max alto). No imprime contenido ni texto de torch.
 """

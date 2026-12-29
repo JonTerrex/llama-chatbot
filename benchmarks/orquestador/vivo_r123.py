@@ -1,5 +1,5 @@
 """
-Prueba en vivo de R1 + R2 + R3 (código del commit 84ea34f; ver benchmarks/README.md). Solo imprime números, status y
+Prueba en vivo de R1 + R2 + R3 (código del commit 4270e99; ver benchmarks/README.md). Solo imprime números, status y
 codes: nunca contenido de mensajes. Uso: python vivo_r123.py paso2|esperar|pruebaA|pruebaB
 Se corre con cwd = repo y PYTHONPATH=. para reusar (solo lectura) src/orchestrator/presupuesto.py.
 """
