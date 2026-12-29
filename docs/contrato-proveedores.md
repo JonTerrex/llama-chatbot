@@ -1,24 +1,28 @@
-# Contrato entre orquestador y proveedores LLM
+# Contract between orchestrator and LLM providers
 
-> **Estado:** borrador revisado (Fase 1). Ya implementan este contrato, **sin streaming**: el proveedor **mock** (`src/providers/mock/`), el **orquestador** (`src/orchestrator/`) y el proveedor GPU **llama-local** (`src/providers/llama_local/`, sección 10b). El streaming (SSE, sección 5) sigue pendiente.
-> **Marcas de verificación:** ✅ verificado con fuente · ⚠️ convención propia o evidencia indirecta · ❓ pendiente de decidir · sin marca: decisión tomada.
+Originally written in Spanish; translated in December 2026.
 
-## 1. Principios
+> **Note:** user-facing messages (the error message texts emitted by the services) are still in Spanish for now; the examples show them as the services emit them today.
 
-1. **Compatibilidad con OpenAI** como idioma común: todos los servicios hablan el mismo formato (`/v1/chat/completions`).
-2. **Extensiones opcionales y aisladas.** Todo lo que no es estándar viaja en campos con prefijo `x_` (`x_metrics`, `x_debug`, `x_provider`). Son opcionales, solo aparecen cuando aplican, y quitarlos no debe cambiar nada de lo estándar. Si dieran problemas con algún cliente, se eliminan.
-3. **Proveedores "tontos":** reciben `messages`, generan, devuelven. No tocan base de datos ni deciden el system prompt.
-4. **Streaming desde el diseño:** el objetivo de diseño es que cada proveedor soporte `stream: true` y `stream: false`. Hoy ninguno implementa streaming: con `stream: true`, los proveedores (y el orquestador) devuelven `501 streaming_not_supported` (sección 6).
+> **Status:** reviewed draft (Phase 1). Already implementing this contract, **without streaming**: the **mock** provider (`src/providers/mock/`), the **orchestrator** (`src/orchestrator/`) and the GPU provider **llama-local** (`src/providers/llama_local/`, section 10b). Streaming (SSE, section 5) is still pending.
+> **Verification marks:** ✅ verified with a source · ⚠️ own convention or indirect evidence · ❓ pending decision · no mark: decision made.
 
-## 2. Servicios y endpoints
+## 1. Principles
 
-| Servicio | Endpoints |
+1. **OpenAI compatibility** as the common language: all services speak the same format (`/v1/chat/completions`).
+2. **Optional, isolated extensions.** Everything non-standard travels in fields prefixed with `x_` (`x_metrics`, `x_debug`, `x_provider`). They are optional, only appear when they apply, and removing them must not change anything standard. If they cause problems with some client, they are removed.
+3. **"Dumb" providers:** they receive `messages`, generate, return. They do not touch a database or decide the system prompt.
+4. **Streaming by design:** the design goal is for every provider to support `stream: true` and `stream: false`. Today none implements streaming: with `stream: true`, the providers (and the orchestrator) return `501 streaming_not_supported` (section 6).
+
+## 2. Services and endpoints
+
+| Service | Endpoints |
 |---|---|
-| **Orquestador** | `POST /v1/chat/completions`, `GET /v1/models`, `GET /health` |
-| **Proveedor** (local, mock, online) | `POST /v1/chat/completions`, `GET /health` |
-| **Mock** (solo desarrollo) | los del proveedor + `GET /debug/requests` |
+| **Orchestrator** | `POST /v1/chat/completions`, `GET /v1/models`, `GET /health` |
+| **Provider** (local, mock, online) | `POST /v1/chat/completions`, `GET /health` |
+| **Mock** (development only) | the provider's + `GET /debug/requests` |
 
-## 3. Petición
+## 3. Request
 
 `POST /v1/chat/completions`
 
@@ -32,11 +36,11 @@
 }
 ```
 
-- Conjunto de parámetros: `model`, `messages`, `stream`, `temperature`, `max_tokens`.
-- Los parámetros no soportados (`top_p`, `n`, etc.) **se ignoran**, no se rechazan con `400`: los clientes compatibles con OpenAI mandan muchos y rechazarlos los rompería. El orquestador registra un warning cuando descarta alguno; el mock los ignora en silencio.
-- `messages[].role` ∈ `system`, `user`, `assistant`, y `content` es texto. ⚠️ Un `content` en forma de lista de partes, o los roles `developer`/`tool`, devuelven `400` por ahora (ver sección 11).
+- Parameter set: `model`, `messages`, `stream`, `temperature`, `max_tokens`.
+- Unsupported parameters (`top_p`, `n`, etc.) **are ignored**, not rejected with `400`: OpenAI-compatible clients send many of them and rejecting them would break those clients. The orchestrator logs a warning when it drops one; the mock ignores them silently.
+- `messages[].role` ∈ `system`, `user`, `assistant`, and `content` is text. ⚠️ A `content` in the form of a list of parts, or the roles `developer`/`tool`, return `400` for now (see section 11).
 
-## 4. Respuesta sin streaming
+## 4. Non-streaming response
 
 ```json
 {
@@ -57,19 +61,19 @@
 }
 ```
 
-- `usage` es **estándar y solo tokens**. ✅ Los nombres `prompt_tokens`, `completion_tokens` y `total_tokens` coinciden con la salida de ejemplo del Cookbook de OpenAI (sección 12). El mock los **simula** contando palabras: cifras estables, no tokens reales.
-- `x_metrics` es opcional. Cada clave aparece **solo si aplica**: `vram_*` solo en proveedores con GPU; el mock y los online no las envían. `tokens_per_s` se omite cuando `latency_s`, redondeada a milisegundos, vale 0: no hay una velocidad significativa que informar.
-- Claves de `x_metrics`: `latency_s`, `tokens_per_s`, `vram_peak_mb` y `vram_reserved_mb` (inglés y snake_case, coherentes con `usage`). Quien las consuma debe tolerar que falten.
-- Cambio respecto a hoy: `tokens_prompt` y `tokens_generados` pasan a `usage.prompt_tokens` y `usage.completion_tokens`.
+- `usage` is **standard and tokens only**. ✅ The names `prompt_tokens`, `completion_tokens` and `total_tokens` match the sample output of the OpenAI Cookbook (section 12). The mock **simulates** them by counting words: stable figures, not real tokens.
+- `x_metrics` is optional. Each key appears **only if it applies**: `vram_*` only in GPU providers; the mock and the online ones do not send them. `tokens_per_s` is omitted when `latency_s`, rounded to milliseconds, is 0: there is no meaningful speed to report.
+- `x_metrics` keys: `latency_s`, `tokens_per_s`, `vram_peak_mb` and `vram_reserved_mb` (English and snake_case, consistent with `usage`). Whoever consumes them must tolerate their absence.
+- Change from today: `tokens_prompt` and `tokens_generados` become `usage.prompt_tokens` and `usage.completion_tokens`.
 
 ## 5. Streaming (SSE)
 
-`stream: true` → `Content-Type: text/event-stream`. Secuencia (la petición incluye `stream_options: {"include_usage": true}` para recibir el chunk final):
+`stream: true` → `Content-Type: text/event-stream`. Sequence (the request includes `stream_options: {"include_usage": true}` to receive the final chunk):
 
-1. Primer chunk: `delta` con `{"role": "assistant"}`.
-2. Chunks de texto: `choices[0].delta.content`.
-3. Último chunk de texto: `delta` vacío y `finish_reason` (`stop` o `length`).
-4. **Chunk final de métricas** (solo si el cliente envió `stream_options: {"include_usage": true}`): `choices: []`, más `usage` y `x_metrics`. ✅ Es el comportamiento de OpenAI: el chunk de `usage` se emite únicamente cuando se pide, y su `choices` es siempre un arreglo vacío (sección 12).
+1. First chunk: `delta` with `{"role": "assistant"}`.
+2. Text chunks: `choices[0].delta.content`.
+3. Last text chunk: empty `delta` and `finish_reason` (`stop` or `length`).
+4. **Final metrics chunk** (only if the client sent `stream_options: {"include_usage": true}`): `choices: []`, plus `usage` and `x_metrics`. ✅ This is OpenAI's behavior: the `usage` chunk is emitted only when requested, and its `choices` is always an empty array (section 12).
 5. `data: [DONE]`.
 
 ```
@@ -82,15 +86,15 @@ data: {"id":"chatcmpl-1","object":"chat.completion.chunk","choices":[],"usage":{
 data: [DONE]
 ```
 
-- **Proveedores:** siguen el estándar al pie de la letra y emiten el chunk final solo si reciben `stream_options.include_usage`. Sin él, el stream termina con el chunk de `finish_reason` y `[DONE]`.
-- **Orquestador → proveedores:** el orquestador **siempre** pide `include_usage` a los proveedores, para tener las métricas. ❓ Qué reenvía al cliente cuando este no lo pidió (propuesta: reenviar el chunk solo si lo pidió, y que la UI propia lo pida siempre).
-- **Por qué no se emite siempre:** OpenAI advierte que el código que lee `choices[0]` debe comprobar antes que no se trata del chunk de `usage`, que trae `choices` vacío (sección 12). Emitirlo siempre, como proponía la versión anterior de este documento, rompería a los clientes que no lo pidieron.
-- ⚠️ Con `include_usage` activo, OpenAI incluye `"usage": null` en el resto de los chunks; el ejemplo de arriba no lo muestra. Detalle a decidir al implementar el streaming.
-- Aparcado para la Fase 2: tiempo hasta el primer token, y cómo se mide tokens/s con `TextIteratorStreamer` en `transformers`.
+- **Providers:** follow the standard to the letter and emit the final chunk only if they receive `stream_options.include_usage`. Without it, the stream ends with the `finish_reason` chunk and `[DONE]`.
+- **Orchestrator → providers:** the orchestrator **always** requests `include_usage` from the providers, to get the metrics. ❓ What it forwards to the client when the client did not request it (proposal: forward the chunk only if requested, and have our own UI always request it).
+- **Why it is not always emitted:** OpenAI warns that code reading `choices[0]` must first check that it is not the `usage` chunk, which comes with an empty `choices` (section 12). Always emitting it, as the previous version of this document proposed, would break clients that did not request it.
+- ⚠️ With `include_usage` active, OpenAI includes `"usage": null` in the rest of the chunks; the example above does not show it. Detail to decide when implementing streaming.
+- Parked for Phase 2: time to first token, and how tokens/s is measured with `TextIteratorStreamer` in `transformers`.
 
-## 6. Errores
+## 6. Errors
 
-Formato de OpenAI más una extensión opcional. ✅ Los cuatro campos `message`, `type`, `param` y `code` son obligatorios en el esquema de OpenAI; `param` y `code` pueden ser `null` (sección 12).
+OpenAI format plus an optional extension. ✅ The four fields `message`, `type`, `param` and `code` are required in OpenAI's schema; `param` and `code` may be `null` (section 12).
 
 ```json
 {
@@ -104,126 +108,126 @@ Formato de OpenAI más una extensión opcional. ✅ Los cuatro campos `message`,
 }
 ```
 
-| Situación | HTTP | `code` |
+| Situation | HTTP | `code` |
 |---|---|---|
-| Petición mal formada | 400 | `invalid_request` |
-| `model` desconocido | 404 | `model_not_found` |
-| El proveedor responde `400` con `context_length_exceeded` | 400 | `context_length_exceeded` (`type: "invalid_request_error"`, `param: "messages"`) |
-| Con memoria, el system y el mensaje nuevo no entran aunque se descarte todo el historial (lo detecta el orquestador, sin llamar al proveedor; ver contrato de memoria, 4.2) | 400 | `context_length_exceeded` |
-| El proveedor responde `503` con `provider_unavailable` (está cargando o su carga falló) o con `insufficient_vram`, y el orquestador lo traduce a su propio `503` | 503 | el mismo `code` (`type: "provider_error"`) |
-| El proveedor responde `500` con `inference_error` | 502 | `provider_error` (el `code` del proveedor va en el mensaje) |
-| Falla la conexión o respuesta inválida del proveedor; cualquier otro estado no-2xx, un par (estado, `code`) que no coincide con los de arriba, o un cuerpo de error que no es JSON | 502 | `provider_error` |
-| El proveedor no responde a tiempo | 504 | `provider_timeout` |
+| Malformed request | 400 | `invalid_request` |
+| Unknown `model` | 404 | `model_not_found` |
+| The provider responds `400` with `context_length_exceeded` | 400 | `context_length_exceeded` (`type: "invalid_request_error"`, `param: "messages"`) |
+| With memory, the system and the new message do not fit even if the whole history is dropped (detected by the orchestrator, without calling the provider; see memory contract, 4.2) | 400 | `context_length_exceeded` |
+| The provider responds `503` with `provider_unavailable` (it is loading or its load failed) or with `insufficient_vram`, and the orchestrator translates it into its own `503` | 503 | the same `code` (`type: "provider_error"`) |
+| The provider responds `500` with `inference_error` | 502 | `provider_error` (the provider's `code` goes in the message) |
+| Connection failure or invalid response from the provider; any other non-2xx status, a (status, `code`) pair that does not match the ones above, or an error body that is not JSON | 502 | `provider_error` |
+| The provider does not respond in time | 504 | `provider_timeout` |
 
-- ⚠️ La tabla de códigos es **propuesta propia**. 502 y 503 coinciden con la práctica de OpenRouter, pero no es un estándar de OpenAI.
-- **Errores del proveedor que el orquestador propaga** ⚠️: solo los pares (estado, `code`) de una lista blanca fija: `400 context_length_exceeded` y `503 insufficient_vram` / `provider_unavailable`. Del cuerpo del proveedor se lee **únicamente** `error.code`; `message`, `param`, `type` y `x_provider.state` nunca llegan al cliente ni al log. El mensaje al cliente lo arma el orquestador, y `x_provider` lleva solo `{"name": <modelo>}`. Se registra un WARNING con el modelo, el estado y el `code`; un `code` fuera de la lista no se loguea, porque es texto del proveedor. Con `x_conversation_id`, un error del proveedor no guarda nada (contrato de memoria, 4.2 paso 4).
-- El `400 context_length_exceeded` que genera el propio orquestador al recortar el historial (fila de arriba) usa el mismo `code`, `type` y `param` que el propagado, pero **no** lleva `x_provider`: el proveedor no llegó a recibir el pedido.
-- `type`: `invalid_request_error` para peticiones mal formadas ✅ (valor que OpenAI devuelve en sus errores reales) y `provider_error` para fallos del proveedor ⚠️ (convención propia).
-- `param` nombra el campo que falló (por ejemplo `messages`) o es `null`; nunca una posición dentro del cuerpo. Con JSON no parseable, FastAPI informa la posición del fallo y el mock la descarta (cubierto por test).
-- Rutas o métodos inexistentes (404/405) usan el mismo objeto `error`, con `code: null` ✅ (OpenAI también devuelve `code: null` cuando no hay código).
-- **Temporal, en el mock, el orquestador y llama-local:** `stream: true` devuelve `501` con `code: "streaming_not_supported"` y `type: "provider_error"` hasta que se implemente el streaming. ⚠️ El orquestador responde así sin reenviar nada al proveedor. En llama-local se evalúa antes que el estado (sección 10b).
-- `x_provider.state` ∈ `loading`, `failed`: lo emite llama-local en su `503 provider_unavailable` (sección 10b). El orquestador no lo reenvía: su `x_provider` lleva solo `name`. ❓ lista final de estados.
-- **Errores en mitad de un stream** (el HTTP ya es 200): se envía un chunk `data:` con el mismo objeto `error` y se cierra con `data: [DONE]`. ⚠️ **Convención propia inspirada en OpenRouter**, que usa un campo `error` de primer nivel; no encontré un formato oficial de OpenAI. ❓ Si además se añade una opción con `finish_reason: "error"` como hace OpenRouter.
+- ⚠️ The code table is **our own proposal**. 502 and 503 match OpenRouter's practice, but it is not an OpenAI standard.
+- **Provider errors the orchestrator propagates** ⚠️: only the (status, `code`) pairs in a fixed allowlist: `400 context_length_exceeded` and `503 insufficient_vram` / `provider_unavailable`. From the provider's body **only** `error.code` is read; `message`, `param`, `type` and `x_provider.state` never reach the client or the log. The message to the client is built by the orchestrator, and `x_provider` carries only `{"name": <modelo>}`. A WARNING is logged with the model, the status and the `code`; a `code` outside the list is not logged, because it is provider text. With `x_conversation_id`, a provider error saves nothing (memory contract, 4.2 step 4).
+- The `400 context_length_exceeded` that the orchestrator itself generates when trimming the history (row above) uses the same `code`, `type` and `param` as the propagated one, but does **not** carry `x_provider`: the provider never received the request.
+- `type`: `invalid_request_error` for malformed requests ✅ (value OpenAI returns in its real errors) and `provider_error` for provider failures ⚠️ (own convention).
+- `param` names the field that failed (for example `messages`) or is `null`; never a position inside the body. With unparseable JSON, FastAPI reports the position of the failure and the mock discards it (covered by a test).
+- Nonexistent routes or methods (404/405) use the same `error` object, with `code: null` ✅ (OpenAI also returns `code: null` when there is no code).
+- **Temporary, in the mock, the orchestrator and llama-local:** `stream: true` returns `501` with `code: "streaming_not_supported"` and `type: "provider_error"` until streaming is implemented. ⚠️ The orchestrator responds this way without forwarding anything to the provider. In llama-local it is evaluated before the state (section 10b).
+- `x_provider.state` ∈ `loading`, `failed`: emitted by llama-local in its `503 provider_unavailable` (section 10b). The orchestrator does not forward it: its `x_provider` carries only `name`. ❓ final list of states.
+- **Errors in the middle of a stream** (the HTTP status is already 200): a `data:` chunk is sent with the same `error` object and the stream is closed with `data: [DONE]`. ⚠️ **Own convention inspired by OpenRouter**, which uses a top-level `error` field; I did not find an official OpenAI format. ❓ Whether to also add a choice with `finish_reason: "error"` as OpenRouter does.
 
-## 7. Salud y disponibilidad
+## 7. Health and availability
 
-- `GET /health` significa **"listo para atender"**, no "vivo":
-  - `200` con `{"status": "ready"}`.
-  - `503` con `{"status": "loading"}` mientras el modelo carga.
-- **Tiempo de carga de llama-local:**
-  - 120,4 s en la prueba en vivo del 2026-11-24. ❓ Sin salida cruda.
-  - 122,0 a 169,0 s en `benchmarks/vram/3e_barrido` (`carga_s` de las 4 salidas) ✅.
-  - De 194 a 375 s según el comentario de `docker-compose.gpu.yml`, "sobre bind mount de Windows". ❓ Sin salida cruda.
-- ❓ **Pendiente, no implementado:** que el orquestador **sondee periódicamente** a los proveedores (intervalo configurable por variable de entorno) y guarde el estado en caché, sin consultarlos en cada petición de `/v1/models`. Hoy el `/health` del orquestador responde `ready` en cuanto arranca y no sondea a los proveedores: el código dice que eso "es de otro tramo".
-- ❓ **Marca pasiva (planeado, no implementado):** si una petición real falla por conexión, el orquestador marcaría ese proveedor como caído al instante y volvería a listarlo cuando un sondeo lo viera sano. ❓ Qué errores cuentan como "caído" y cuáles son errores normales de la petición.
-- Un pequeño desfase es aceptable: si se muestra un proveedor como disponible y no lo está, se devuelve el error correspondiente (sección 6).
+- `GET /health` means **"ready to serve"**, not "alive":
+  - `200` with `{"status": "ready"}`.
+  - `503` with `{"status": "loading"}` while the model loads.
+- **llama-local load time:**
+  - 120.4 s in the live test of 2026-11-24. ❓ No raw output.
+  - 122.0 to 169.0 s in `benchmarks/vram/3e_barrido` (`carga_s` from the 4 outputs) ✅.
+  - From 194 to 375 s according to the comment in `docker-compose.gpu.yml`, "over a Windows bind mount". ❓ No raw output.
+- ❓ **Pending, not implemented:** the orchestrator **periodically polling** the providers (interval configurable via environment variable) and caching the state, without querying them on every `/v1/models` request. Today the orchestrator's `/health` responds `ready` as soon as it starts and does not poll the providers: the code says that "belongs to another stage".
+- ❓ **Passive marking (planned, not implemented):** if a real request fails due to connection, the orchestrator would mark that provider as down immediately and would list it again once a poll sees it healthy. ❓ Which errors count as "down" and which are normal request errors.
+- A small lag is acceptable: if a provider is shown as available and it is not, the corresponding error is returned (section 6).
 
-## 8. Selección de proveedor
+## 8. Provider selection
 
-- El campo estándar `model` decide a qué proveedor va la petición, mediante un **registro en configuración** (nombre de modelo → URL del proveedor) escrito en un archivo **YAML** (`providers.yaml`) montado como volumen. Si falta `model`, se usa el modelo indicado en la variable de entorno `DEFAULT_MODEL`; si tampoco está definida, la respuesta es `400`.
-- Estructura de `providers.yaml`: una clave `providers` con un mapa nombre de modelo → entrada. Cada entrada tiene `url` (obligatoria, `http://` o `https://`; se guarda sin barra final) y `context_tokens` (opcional). `context_tokens` es un entero ≥ 1 (se rechazan bool, `null`, cadenas y decimales): el tope de prompt + `max_tokens` que usa el orquestador para recortar el historial de memoria (contrato de memoria, 4.2). Sin la clave, el historial no se recorta. Un registro inválido impide arrancar al orquestador. Hoy `llama3-8b-local` declara `context_tokens: 1700` y `mock` no declara nada.
-- `GET /v1/models` responde en formato lista de OpenAI (`object: "list"`, `data: [...]`). La UI lo usa para el selector y para ofrecer un cambio de modelo cuando uno falla. ❓ Hoy lista **todos los proveedores registrados**, en el orden de `providers.yaml`, y no solo los activos: el propio código lo marca como pendiente, porque falta el sondeo (sección 7).
-- Restricción de hardware: con ~5.9 GB de VRAM pico para Llama 3 8B en 4 bits sobre 8 GB, dos proveedores de GPU de ese tamaño probablemente no caben a la vez (inferencia a partir de medidas del autor, sin probar). El registro puede contener proveedores configurados pero no arrancados.
+- The standard `model` field decides which provider the request goes to, through a **registry in configuration** (model name → provider URL) written in a **YAML** file (`providers.yaml`) mounted as a volume. If `model` is missing, the model given in the `DEFAULT_MODEL` environment variable is used; if that is not defined either, the response is `400`.
+- Structure of `providers.yaml`: a `providers` key with a map of model name → entry. Each entry has `url` (required, `http://` or `https://`; stored without a trailing slash) and `context_tokens` (optional). `context_tokens` is an integer ≥ 1 (bool, `null`, strings and decimals are rejected): the prompt + `max_tokens` cap the orchestrator uses to trim the memory history (memory contract, 4.2). Without the key, the history is not trimmed. An invalid registry prevents the orchestrator from starting. Today `llama3-8b-local` declares `context_tokens: 1700` and `mock` declares nothing.
+- `GET /v1/models` responds in OpenAI list format (`object: "list"`, `data: [...]`). The UI uses it for the selector and to offer a model switch when one fails. ❓ Today it lists **all registered providers**, in the order of `providers.yaml`, not only the active ones: the code itself marks this as pending, because polling is missing (section 7).
+- Hardware constraint: with ~5.9 GB of peak VRAM for Llama 3 8B in 4 bits on 8 GB, two GPU providers of that size probably do not fit at the same time (inference from the author's measurements, untested). The registry may contain providers that are configured but not started.
 
 ## 9. System prompt
 
-- Lo inyecta **el orquestador** como primer mensaje `{"role": "system"}` antes de reenviar. Los proveedores no lo conocen.
-- Inicialmente es **estático**, leído de `prompts/system_prompt.txt`. Escalable después (por nivel de acceso, etc.).
-- Si el cliente ya envía un mensaje `system`, el orquestador **antepone el suyo** y conserva el del cliente (dos mensajes `system`, el nuestro primero). ⚠️ Habrá que revisarlo cuando exista acceso por niveles de información: un `system` del cliente no debería poder anular las reglas del orquestador.
-- El formato de plantilla de chat (tokens especiales de Llama 3) es responsabilidad de cada proveedor, no del orquestador.
+- It is injected **by the orchestrator** as the first `{"role": "system"}` message before forwarding. Providers do not know it.
+- Initially it is **static**, read from `prompts/system_prompt.txt`. Can be extended later (by access level, etc.).
+- If the client already sends a `system` message, the orchestrator **prepends its own** and keeps the client's (two `system` messages, ours first). ⚠️ This will need review once access by information level exists: a client `system` should not be able to override the orchestrator's rules.
+- The chat template format (Llama 3 special tokens) is each provider's responsibility, not the orchestrator's.
 
-## 10. Mock (proveedor solo de desarrollo)
+## 10. Mock (development-only provider)
 
-- Servicio propio (`src/providers/mock/`), con su imagen (`Dockerfile.mock`, unos 200 MB en disco, **sin torch**). Cumple el mismo contrato que cualquier proveedor: `usage`, errores y `/health`. **Streaming: pendiente**; mientras tanto `stream: true` devuelve el `501` temporal de la sección 6. No importa nada del resto de `src/`.
-- Respuesta de contenido **fijo y predecible**, para que sirva de baseline de rendimiento y para pruebas rápidas.
-- Devuelve `x_debug` con las `messages` y los `params` que recibió (`model`, `stream`, `temperature`, `max_tokens`), de modo que se puede ver el contexto real (system prompt incluido) antes de que lo toque un modelo. En streaming viajará en el chunk final.
-- Guarda las últimas N peticiones, incluidas las de `stream: true`, y las expone en `GET /debug/requests` como `{"count", "max", "requests": [...]}`, en orden cronológico (la más nueva al final). Cada entrada: `{"received_at", "request": {"model", "messages", "params"}}`.
-- Configuración por variables de entorno, leídas al arrancar: `MOCK_HISTORY_SIZE` (N, por defecto 20) y `MOCK_LATENCY` (segundos de espera simulada por petición, por defecto 0).
-- **Nunca para producción:** `x_debug` y el endpoint exponen la conversación completa.
-- Quitar `x_debug` y `/debug/requests` no debe cambiar el comportamiento estándar.
+- Its own service (`src/providers/mock/`), with its own image (`Dockerfile.mock`, about 200 MB on disk, **without torch**). It meets the same contract as any provider: `usage`, errors and `/health`. **Streaming: pending**; meanwhile `stream: true` returns the temporary `501` from section 6. It imports nothing from the rest of `src/`.
+- Response with **fixed, predictable** content, so it serves as a performance baseline and for quick tests.
+- Returns `x_debug` with the `messages` and the `params` it received (`model`, `stream`, `temperature`, `max_tokens`), so the real context (system prompt included) can be seen before a model touches it. In streaming it will travel in the final chunk.
+- Keeps the last N requests, including those with `stream: true`, and exposes them at `GET /debug/requests` as `{"count", "max", "requests": [...]}`, in chronological order (newest last). Each entry: `{"received_at", "request": {"model", "messages", "params"}}`.
+- Configuration via environment variables, read at startup: `MOCK_HISTORY_SIZE` (N, default 20) and `MOCK_LATENCY` (seconds of simulated wait per request, default 0).
+- **Never for production:** `x_debug` and the endpoint expose the full conversation.
+- Removing `x_debug` and `/debug/requests` must not change the standard behavior.
 
-## 10b. Proveedor llama-local (GPU)
+## 10b. llama-local provider (GPU)
 
-Servicio propio (`src/providers/llama_local/`, imagen `Dockerfile.llama`, profile `llama` en `docker-compose.gpu.yml`, publicado solo en `127.0.0.1:8004`): Llama 3 8B en 4 bits (NF4) sobre GPU. Cumple este contrato **sin streaming** y sin `x_debug`. No agrega system prompt: genera con los `messages` que recibe.
+Its own service (`src/providers/llama_local/`, image `Dockerfile.llama`, profile `llama` in `docker-compose.gpu.yml`, published only on `127.0.0.1:8004`): Llama 3 8B in 4 bits (NF4) on GPU. It meets this contract **without streaming** and without `x_debug`. It does not add a system prompt: it generates with the `messages` it receives.
 
-- **`/health`:** `200 {"status": "ready"}` con el modelo cargado; `503` con `{"status": "loading"}` mientras carga, en un hilo aparte, y con `{"status": "failed"}` si la carga falló (el motivo queda en el log). **No hay fallback a CPU:** sin CUDA o con menos de 5 GB de VRAM libre al arrancar, el estado queda `failed`. En compose, `restart: "no"`, para que no se reinicie en bucle.
-- **Calentamiento:** al terminar la carga, una generación corta y fija (8 tokens) antes de medir la VRAM, para que su consumo ya esté descontado del tope y el primer pedido real no pague el arranque. Si falla, el estado queda `failed`.
-- **Tope de contexto (prompt + `max_tokens`)** ⚠️: se calcula **una sola vez**, al terminar la carga, a partir de la VRAM libre de ese momento. Presupuesto = libre + caché reutilizable de PyTorch − margen de 256 MiB − reserva por pedido de 150 MiB, a ~0,25 MiB por token, sin pasar del contexto del modelo (8192). Si después se libera VRAM, el tope no sube hasta reiniciar el proveedor. `CONTEXTO_MAX_TOKENS` solo puede achicarlo. Es una estimación conservadora, no una garantía. Además, el proceso tiene un límite de VRAM (`set_per_process_memory_fraction`), para que un exceso dé OOM en vez de derramarse a la RAM del sistema. Rango medido: **1759 a 3234 tokens**, según la VRAM libre al arrancar:
-  - El 1759 sale de `benchmarks/vram/3h_oom_repetido/salida_oom3h.txt` ✅. En esa corrida, nvidia-smi marcaba 7557 MiB en uso en la GPU en reposo, con el proveedor incluido: 684 MiB más que en la corrida que dio 1938 (`salida_oom3h_b.txt`, 6873 MiB).
-  - El 3234 sale del barrido del paso 3e (`benchmarks/vram/3e_barrido/salida_b.txt`) ✅, con una fórmula anterior que todavía no descontaba la reserva por pedido de 150 MiB.
-  - En la prueba en vivo del 2026-11-24, con las aplicaciones pesadas cerradas, dio 2527 ❓ (sin salida cruda).
-- **Validaciones** (fallan con `400 invalid_request`, `type: "invalid_request_error"`): `model` es obligatorio, `messages` tiene al menos un mensaje, `temperature` va de 0 a 2 y `max_tokens` es ≥ 1. Sin valores, se usan `temperature` 0,6 y `max_tokens` 256; `temperature` 0 significa greedy. Los parámetros no soportados se ignoran, como en la sección 3.
+- **`/health`:** `200 {"status": "ready"}` with the model loaded; `503` with `{"status": "loading"}` while loading, in a separate thread, and with `{"status": "failed"}` if loading failed (the reason stays in the log). **There is no CPU fallback:** without CUDA or with less than 5 GB of free VRAM at startup, the state stays `failed`. In compose, `restart: "no"`, so it does not restart in a loop.
+- **Warm-up:** when loading finishes, a short, fixed generation (8 tokens) before measuring VRAM, so its consumption is already deducted from the cap and the first real request does not pay the startup cost. If it fails, the state stays `failed`.
+- **Context cap (prompt + `max_tokens`)** ⚠️: computed **only once**, when loading finishes, from the free VRAM at that moment. Budget = free + PyTorch reusable cache − 256 MiB margin − 150 MiB per-request reserve, at ~0.25 MiB per token, without exceeding the model's context (8192). If VRAM is freed later, the cap does not rise until the provider restarts. `CONTEXTO_MAX_TOKENS` can only lower it. It is a conservative estimate, not a guarantee. In addition, the process has a VRAM limit (`set_per_process_memory_fraction`), so that an excess gives OOM instead of spilling into system RAM. Measured range: **1759 to 3234 tokens**, depending on free VRAM at startup:
+  - The 1759 comes from `benchmarks/vram/3h_oom_repetido/salida_oom3h.txt` ✅. In that run, nvidia-smi showed 7557 MiB in use on the idle GPU, provider included: 684 MiB more than in the run that gave 1938 (`salida_oom3h_b.txt`, 6873 MiB).
+  - The 3234 comes from the step 3e sweep (`benchmarks/vram/3e_barrido/salida_b.txt`) ✅, with an earlier formula that did not yet deduct the 150 MiB per-request reserve.
+  - In the live test of 2026-11-24, with heavy applications closed, it gave 2527 ❓ (no raw output).
+- **Validations** (fail with `400 invalid_request`, `type: "invalid_request_error"`): `model` is required, `messages` has at least one message, `temperature` goes from 0 to 2 and `max_tokens` is ≥ 1. Without values, `temperature` 0.6 and `max_tokens` 256 are used; `temperature` 0 means greedy. Unsupported parameters are ignored, as in section 3.
 
-| Situación | HTTP | `code` |
+| Situation | HTTP | `code` |
 |---|---|---|
-| `stream: true` (se evalúa antes que el estado) | 501 | `streaming_not_supported` |
-| Estado distinto de `ready`; `x_provider` = `{"name", "state": "loading" \| "failed"}` | 503 | `provider_unavailable` |
-| Prompt + `max_tokens` superan el tope de contexto (`param: "messages"`) | 400 | `context_length_exceeded` |
-| OOM **real** al generar (no hay verificación previa por pedido); se devuelve la VRAM antes de responder | 503 | `insufficient_vram` |
-| Cualquier otra excepción al generar (el log lleva solo la clase de la excepción) | 500 | `inference_error` |
+| `stream: true` (evaluated before the state) | 501 | `streaming_not_supported` |
+| State other than `ready`; `x_provider` = `{"name", "state": "loading" \| "failed"}` | 503 | `provider_unavailable` |
+| Prompt + `max_tokens` exceed the context cap (`param: "messages"`) | 400 | `context_length_exceeded` |
+| **Real** OOM while generating (there is no prior per-request check); VRAM is released before responding | 503 | `insufficient_vram` |
+| Any other exception while generating (the log carries only the exception class) | 500 | `inference_error` |
 
-- **Una generación a la vez:** un lock serializa las generaciones, porque la GPU no tiene VRAM para dos. `x_metrics.latency_s` se mide **dentro del lock**: tokenización más generación, sin la espera en la cola (esa espera va al log como `espera_s`).
-- **`x_metrics.tokens_per_s`** = `completion_tokens` / duración de `model.generate`: **incluye el prefill** del prompt, no la tokenización. Se omite si esa duración, redondeada a milisegundos, vale 0. También envía `vram_peak_mb` y `vram_reserved_mb`.
-- **Variables de entorno**, leídas al arrancar; un valor inválido impide arrancar el servicio:
-  - `MODEL_PATH`: por defecto `modelos/llama3`.
-  - `TOP_P`: por defecto 0,9; mayor que 0 y como máximo 1.
-  - `LOG_LEVEL`: por defecto `INFO`. ⚠️ Con `DEBUG` se imprimen los tracebacks de las fallas de generación, que pueden incluir texto del usuario.
-  - `CONTEXTO_MAX_TOKENS`: entero > 0; vacío significa automático.
-- ⚠️ **Limitación conocida:** bajo WSL2/WDDM, `mem_get_info` no ve la VRAM que usan otros procesos, y la VRAM puede derramarse a la RAM del sistema sin que se detecte. Por eso se retiró la verificación de VRAM por pedido: con ±200 MiB de ruido entre lecturas consecutivas, 9 pedidos idénticos en el tope dieron 5 rechazos falsos y ningún OOM real. Si otro proceso toma VRAM después del arranque, la protección es el límite de proceso más el `503 insufficient_vram`.
-- ❓ **No verificado:**
-  - el `503 insufficient_vram` por HTTP: solo está cubierto por tests; el OOM real se provocó llamando al motor directamente;
-  - Linux nativo (solo se probó Windows con WSL2);
-  - el derrame de VRAM por WDDM con un juego u otra aplicación pesada abierta de verdad.
+- **One generation at a time:** a lock serializes generations, because the GPU does not have VRAM for two. `x_metrics.latency_s` is measured **inside the lock**: tokenization plus generation, without the queue wait (that wait goes to the log as `espera_s`).
+- **`x_metrics.tokens_per_s`** = `completion_tokens` / duration of `model.generate`: it **includes the prefill** of the prompt, not tokenization. Omitted if that duration, rounded to milliseconds, is 0. It also sends `vram_peak_mb` and `vram_reserved_mb`.
+- **Environment variables**, read at startup; an invalid value prevents the service from starting:
+  - `MODEL_PATH`: default `modelos/llama3`.
+  - `TOP_P`: default 0.9; greater than 0 and at most 1.
+  - `LOG_LEVEL`: default `INFO`. ⚠️ With `DEBUG`, tracebacks of generation failures are printed, and they may include user text.
+  - `CONTEXTO_MAX_TOKENS`: integer > 0; empty means automatic.
+- ⚠️ **Known limitation:** under WSL2/WDDM, `mem_get_info` does not see the VRAM used by other processes, and VRAM can spill into system RAM without being detected. That is why the per-request VRAM check was removed: with ±200 MiB of noise between consecutive readings, 9 identical requests at the cap gave 5 false rejections and no real OOM. If another process takes VRAM after startup, the protection is the process limit plus the `503 insufficient_vram`.
+- ❓ **Not verified:**
+  - the `503 insufficient_vram` over HTTP: it is only covered by tests; the real OOM was triggered by calling the engine directly;
+  - native Linux (only Windows with WSL2 was tested);
+  - VRAM spilling under WDDM with a game or another heavy application actually open.
 
-## 11. Pendientes
+## 11. Pending items
 
-- ❓ Lista final de estados de `x_provider.state`. llama-local usa hoy `loading` y `failed` (secciones 6 y 10b). `down` y `timeout`, que proponía una versión anterior de este documento, no los emite ningún servicio.
-- ❓ Si los errores en mitad de un stream añaden también `finish_reason: "error"`, como hace OpenRouter.
-- ❓ Qué errores cuentan como "proveedor caído" para la marca pasiva (sección 7) y cuáles son errores normales de la petición.
-- Estructura de `providers.yaml` (sección 8): por proveedor, `url` (obligatoria) y `context_tokens` (opcional, entero ≥ 1; se rechazan bool, `null` y cadenas). Es el tope de prompt + `max_tokens` con el que el orquestador recorta el historial de memoria; sin la clave no se recorta.
-- ❓ `503 provider_unavailable` no distingue `loading` de `failed` cuando llega al cliente (el orquestador no copia `x_provider.state`) ni trae `Retry-After`: el cliente no sabe si reintentar ni cuándo.
-- ❓ El orquestador no valida `max_tokens` ≤ 0: lo reenvía, el proveedor lo rechaza con un `400 invalid_request` y el cliente recibe `502 provider_error`. Además, un valor negativo agranda el presupuesto del recorte de memoria.
-- ❓ Qué reenvía el orquestador al cliente cuando este no pidió `include_usage` (sección 5).
-- ⚠️ Compatibilidad con clientes externos: hoy `content` debe ser texto y los roles se limitan a `system`, `user` y `assistant`; un `content` en forma de lista de partes o los roles `developer`/`tool` devuelven `400`.
-- ❓ Traducción de este documento al inglés (el repo es de portfolio): se hará cuando la especificación se estabilice; por ahora, español.
+- ❓ Final list of `x_provider.state` states. llama-local uses `loading` and `failed` today (sections 6 and 10b). `down` and `timeout`, which an earlier version of this document proposed, are not emitted by any service.
+- ❓ Whether errors in the middle of a stream also add `finish_reason: "error"`, as OpenRouter does.
+- ❓ Which errors count as "provider down" for passive marking (section 7) and which are normal request errors.
+- Structure of `providers.yaml` (section 8): per provider, `url` (required) and `context_tokens` (optional, integer ≥ 1; bool, `null` and strings are rejected). It is the prompt + `max_tokens` cap the orchestrator uses to trim the memory history; without the key it is not trimmed.
+- ❓ `503 provider_unavailable` does not distinguish `loading` from `failed` when it reaches the client (the orchestrator does not copy `x_provider.state`) and carries no `Retry-After`: the client does not know whether to retry or when.
+- ❓ The orchestrator does not validate `max_tokens` ≤ 0: it forwards it, the provider rejects it with a `400 invalid_request` and the client receives `502 provider_error`. In addition, a negative value enlarges the budget for memory trimming.
+- ❓ What the orchestrator forwards to the client when the client did not request `include_usage` (section 5).
+- ⚠️ Compatibility with external clients: today `content` must be text and roles are limited to `system`, `user` and `assistant`; a `content` in the form of a list of parts or the roles `developer`/`tool` return `400`.
+- ❓ Translation of this document into English (the repo is a portfolio): it will be done once the specification stabilizes; for now, Spanish.
 
-## 12. Evidencia consultada
+## 12. Evidence consulted
 
-| Punto | Estado | Fuente |
+| Item | Status | Source |
 |---|---|---|
-| Objeto `error`: `message`, `type`, `param` y `code` obligatorios; `param` y `code` anulables | ✅ indirecto | Esquemas generados a partir del OpenAPI de OpenAI: [ex_openai](https://hexdocs.pm/ex_openai/2.0.0-beta2/ExOpenAI.Components.Error.html), [openai-struct](https://docs.rs/openai-struct/latest/src/openai_struct/models/error.rs.html) |
-| `type: "invalid_request_error"` y `code: null` en errores reales | ✅ indirecto | [Mensaje de error citado en OpenAI Developer Community](https://community.openai.com/t/improve-the-error-messages-for-json-schema-structured-output/1126645) |
-| Chunk de `usage` solo con `include_usage`; `choices` siempre vacío | ✅ indirecto | [OpenAI Cookbook, "How to stream completions"](https://nbviewer.org/format/script/github/openai/openai-cookbook/blob/main/examples/How_to_stream_completions.ipynb); [anuncio en OpenAI Developer Community](https://community.openai.com/t/usage-stats-now-available-when-using-streaming-with-the-chat-completions-api-or-completions-api/738156); [openai-struct, `ChatCompletionStreamOptions`](https://docs.rs/crate/openai-struct/latest/source/src/models/chat_completion_stream_options.rs) |
-| Advertencia: el código que lee `choices[0]` debe comprobar el chunk de `usage`; `"usage": null` en el resto de chunks | ✅ indirecto | Anuncio en OpenAI Developer Community (enlace anterior) |
-| Nombres `prompt_tokens`, `completion_tokens`, `total_tokens` | ✅ indirecto | Salida de ejemplo del OpenAI Cookbook (enlace anterior) |
-| Clientes que fallan con `choices` vacío | ✅ indirecto | Documentación de streaming de OpenRouter, y la advertencia de OpenAI de arriba |
-| Campos extra tolerados por el SDK `openai` | ⚠️ circunstancial | OpenRouter añade campos propios y recomienda ese SDK; no hay prueba directa |
-| Formato de error en mitad del stream | ⚠️ convención | OpenRouter; no hay formato oficial confirmado |
-| Página oficial de OpenAI | ❌ no verificada | `platform.openai.com` no estaba en la lista de sitios permitidos del entorno de trabajo (2026-11-05). Las fuentes de arriba son de OpenAI pero secundarias; contrastar al implementar el streaming |
+| `error` object: `message`, `type`, `param` and `code` required; `param` and `code` nullable | ✅ indirect | Schemas generated from OpenAI's OpenAPI: [ex_openai](https://hexdocs.pm/ex_openai/2.0.0-beta2/ExOpenAI.Components.Error.html), [openai-struct](https://docs.rs/openai-struct/latest/src/openai_struct/models/error.rs.html) |
+| `type: "invalid_request_error"` and `code: null` in real errors | ✅ indirect | [Error message quoted in the OpenAI Developer Community](https://community.openai.com/t/improve-the-error-messages-for-json-schema-structured-output/1126645) |
+| `usage` chunk only with `include_usage`; `choices` always empty | ✅ indirect | [OpenAI Cookbook, "How to stream completions"](https://nbviewer.org/format/script/github/openai/openai-cookbook/blob/main/examples/How_to_stream_completions.ipynb); [announcement in the OpenAI Developer Community](https://community.openai.com/t/usage-stats-now-available-when-using-streaming-with-the-chat-completions-api-or-completions-api/738156); [openai-struct, `ChatCompletionStreamOptions`](https://docs.rs/crate/openai-struct/latest/source/src/models/chat_completion_stream_options.rs) |
+| Warning: code reading `choices[0]` must check for the `usage` chunk; `"usage": null` in the rest of the chunks | ✅ indirect | Announcement in the OpenAI Developer Community (previous link) |
+| Names `prompt_tokens`, `completion_tokens`, `total_tokens` | ✅ indirect | Sample output from the OpenAI Cookbook (previous link) |
+| Clients that fail with empty `choices` | ✅ indirect | OpenRouter streaming documentation, and OpenAI's warning above |
+| Extra fields tolerated by the `openai` SDK | ⚠️ circumstantial | OpenRouter adds its own fields and recommends that SDK; there is no direct proof |
+| Error format in the middle of the stream | ⚠️ convention | OpenRouter; no confirmed official format |
+| Official OpenAI page | ❌ not verified | `platform.openai.com` was not on the list of allowed sites in the work environment (2026-11-05). The sources above are OpenAI's but secondary; cross-check when implementing streaming |
 
-**Verificación en vivo (2026-11-24)** ✅, con orquestador, memoria, PostgreSQL y llama-local en Docker con GPU (tope de contexto de 2527 en esa corrida; `context_tokens` declarado: 1800):
-- Un pedido mientras el proveedor cargaba (`/health` 503 `loading`) recibió `503 provider_unavailable` con `x_provider.name`.
-- 14 turnos con memoria dieron 14/14 con `200`.
-- Un pedido de unos 2800 tokens estimados recibió `400 context_length_exceeded` del orquestador, sin que el proveedor recibiera el pedido.
+**Live verification (2026-11-24)** ✅, with orchestrator, memory, PostgreSQL and llama-local in Docker with GPU (context cap of 2527 in that run; declared `context_tokens`: 1800):
+- A request while the provider was loading (`/health` 503 `loading`) received `503 provider_unavailable` with `x_provider.name`.
+- 14 turns with memory gave 14/14 with `200`.
+- A request of about 2800 estimated tokens received `400 context_length_exceeded` from the orchestrator, without the provider receiving the request.
 
-❓ Fue una sola corrida, con un solo tope de contexto.
+❓ It was a single run, with a single context cap.
